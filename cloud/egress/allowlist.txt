@@ -1,0 +1,26 @@
+# Hosts runner containers may reach (HTTPS, port 443), exact host or any
+# subdomain. Everything else is refused, including github.com itself: git and
+# `gh api` go through api.anthropic.com (Anthropic-managed git).
+# Tune after the first real build: the gateway logs every refused host.
+
+# Claude Code: control plane, inference, session streaming, JWKS,
+# Anthropic-managed git (WSS), commit signing.
+api.anthropic.com
+
+# Gradle / Maven dependencies of the HelloApp backend services.
+repo.maven.apache.org
+repo1.maven.org
+plugins.gradle.org
+plugins-artifacts.gradle.org
+# HelloApp shared libraries (GitHub Packages, read-only package token in the
+# services' build files; an accepted POC risk, see governance.md).
+maven.pkg.github.com
+github-registry-files.githubusercontent.com
+
+# npm packages of the HelloApp web frontend (admin-panel). Its yarn.lock
+# resolves all 2537 packages from these two public registries (checked
+# 2026-12-04); no .npmrc/.yarnrc, no private scope, no token. Install-time
+# binary downloads (Cypress, Sentry CLI fallback) are turned off in the runner
+# image instead of allowed here.
+registry.npmjs.org
+registry.yarnpkg.com

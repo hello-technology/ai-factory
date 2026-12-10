@@ -1,0 +1,5 @@
+#!/bin/sh
+# Factory repository pre-commit: refuse run artifacts, personal settings,
+# credential files and credential-like text in staged files.
+# Enable once per clone: git config core.hooksPath .githooks
+exec python3 -I "$(git rev-parse --show-toplevel)/scripts/factory.py" commit-scan

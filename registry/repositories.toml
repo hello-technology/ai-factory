@@ -1,0 +1,335 @@
+# Authorized repositories for the AI Software Factory.
+#
+# Version-controlled. Never put credentials, tokens or URLs with user info here.
+# `path` is relative to [workspace].repos_root in config/factory.toml.
+# Check commands run without a shell, inside the run's worktree only; argv[0]
+# is a repository wrapper (./gradlew) or yarn/npm/fvm/flutter/dart/docker.
+#
+# ai_policy.approved is recorded only with `factory registry ai-approve` (cloud/deploy.sh
+# ai-approve) by a repository owner at a terminal (typed confirmation code), with
+# approved_by, approved_on and the basis of their authority; each approval is also
+# appended to registry/ai-approvals.jsonl (hash chain). ai_policy.environments limits
+# AI-assisted runs to those environments. AI-use approval never grants developer
+# access: that is the per-developer policy (cloud/policy, access.py).
+# Check commands are unverified until the Phase D baseline run.
+
+schema_version = 1
+
+[[repository]]
+name = "common"
+remote = "git@github.com:hello-technology/common.git"
+path = "common-dev"
+base_branch = "development"
+stack = "gradle-library"
+area = "shared"
+depends_on = []
+checks = [
+  { name = "compile", argv = ["./gradlew", "compileJava", "--console=plain"], timeout_s = 900 },
+  { name = "test", argv = ["./gradlew", "test", "--console=plain"], timeout_s = 1800 },
+]
+[repository.discovery]
+# Evidence for Jira-first repository discovery (read from the code 2026-12-03:
+# packages, endpoints, README). Keep it factual; the analyst cites it.
+summary = "Shared Java library (published to GitHub Packages) used by the Spring Boot services."
+owns = [
+  "shared DTOs: dynamics, storefront, order arrival time, geo, customer profile, availability, events",
+  "security configuration, annotations and authorization helpers",
+  "translation and geo utilities",
+  "Dynamics and HADIF integration clients",
+]
+jira_components = []
+[repository.environments]
+# Shared library: built and published from development only (publish_package.yml).
+# No test/staging/production branches exist; such runs are refused, never redirected.
+development = "development"
+[repository.ai_policy]
+approved = true
+approved_by = "kulic (GitHub: n-kulic)"
+approved_on = "2026-12-03"
+approval_basis = "GitHub Admin on hello-technology repositories via the admins team (organization role assignment), verified 2026-12-03"
+environments = ["development"]
+# AI-assisted work only in these environments once approved (production never by default).
+policy_source = "CLAUDE.md"
+
+[[repository]]
+name = "rating-service"
+remote = "git@github.com:hello-technology/rating-service.git"
+path = "rating-service-dev"
+base_branch = "development"
+stack = "spring-gradle"
+area = "backend"
+depends_on = ["common"]
+compose_file = "docker-compose.yml"
+checks = [
+  { name = "compile", argv = ["./gradlew", "compileJava", "--console=plain"], timeout_s = 900 },
+  { name = "test", argv = ["./gradlew", "test", "--console=plain"], timeout_s = 1800 },
+]
+[repository.discovery]
+# Evidence for Jira-first repository discovery (read from the code 2026-12-03:
+# packages, endpoints, README). Keep it factual; the analyst cites it.
+summary = "Ratings and reviews of service providers, services and offerings."
+owns = [
+  "ratings: create, update, moderation",
+  "average ratings per period, Bayesian rating updates",
+  "ratings per SP company, service, offering and end user",
+]
+jira_components = []
+[repository.environments]
+# Verified 2026-12-02: remote branches and CI triggers (compile_and_test / code_check).
+development = "development"
+test = "test"
+staging = "staging"
+production = "production"
+[repository.ai_policy]
+approved = true
+approved_by = "kulic (GitHub: n-kulic)"
+approved_on = "2026-12-03"
+approval_basis = "GitHub Admin on hello-technology repositories via the admins team (organization role assignment), verified 2026-12-03"
+environments = ["development"]
+# AI-assisted work only in these environments once approved (production never by default).
+policy_source = "CLAUDE.md"
+tagging = "[AI-GENERATED] - reviewed by: @<senior reviewer>"
+senior_only = ["Liquibase migrations", "aggregation/scoring logic driving visible ratings", "messaging contracts"]
+pr_template = ".github/pull_request_template.md"
+
+[[repository]]
+name = "order-service"
+remote = "git@github.com:hello-technology/order-service.git"
+path = "order-service-dev"
+base_branch = "development"
+stack = "spring-gradle"
+area = "backend"
+depends_on = ["common"]
+compose_file = "docker-compose.yml"
+checks = [
+  { name = "compile", argv = ["./gradlew", "compileJava", "--console=plain"], timeout_s = 900 },
+  { name = "test", argv = ["./gradlew", "test", "--console=plain"], timeout_s = 1800 },
+]
+[repository.discovery]
+# Evidence for Jira-first repository discovery (read from the code 2026-12-03:
+# packages, endpoints, README). Keep it factual; the analyst cites it.
+summary = "Orders from checkout to completion, including billing and service-provider earnings."
+owns = [
+  "order placement and checkout (rules, input, availability check, snapshot)",
+  "order cancellation, payment, assignment and order editing",
+  "billing and Dynamics integration",
+  "external bookings (/external-booking)",
+  "SP order earnings and CSV export",
+  "order views per service, offering, category, geo, SP company, user and employee user",
+]
+jira_components = []
+[repository.environments]
+# Verified 2026-12-02: remote branches and CI triggers (compile_and_test / code_check).
+development = "development"
+test = "test"
+staging = "staging"
+production = "production"
+[repository.ai_policy]
+approved = true
+approved_by = "kulic (GitHub: n-kulic)"
+approved_on = "2026-12-03"
+approval_basis = "GitHub Admin on hello-technology repositories via the admins team (organization role assignment), verified 2026-12-03"
+environments = ["development"]
+# AI-assisted work only in these environments once approved (production never by default).
+policy_source = "CLAUDE.md"
+tagging = "[AI-GENERATED] - reviewed by: @<senior reviewer>"
+pr_template = ".github/pull_request_template.md"
+
+[[repository]]
+name = "catalog-service"
+remote = "git@github.com:hello-technology/catalog-service.git"
+path = "catalog-service-dev"
+base_branch = "development"
+stack = "spring-gradle"
+area = "backend"
+depends_on = ["common"]
+compose_file = "docker-compose.yml"
+checks = [
+  { name = "compile", argv = ["./gradlew", "compileJava", "--console=plain"], timeout_s = 900 },
+  { name = "test", argv = ["./gradlew", "test", "--console=plain"], timeout_s = 1800 },
+]
+[repository.discovery]
+# Evidence for Jira-first repository discovery (read from the code 2026-12-03:
+# packages, endpoints, README). Keep it factual; the analyst cites it.
+summary = "Catalog of services and offerings that service providers sell."
+owns = [
+  "services and offerings (create, update, delete, filter, versioned APIs v1-v5)",
+  "slots and availability",
+  "packages and bundles",
+  "seasonal promotions",
+  "new and trending lists",
+  "geo and map search",
+  "SP companies and employee users",
+  "pending updates and audit of catalog changes",
+]
+jira_components = []
+[repository.environments]
+# Verified 2026-12-02: remote branches and CI triggers (compile_and_test / code_check).
+development = "development"
+test = "test"
+staging = "staging"
+production = "production"
+[repository.ai_policy]
+approved = true
+approved_by = "kulic (GitHub: n-kulic)"
+approved_on = "2026-12-03"
+approval_basis = "GitHub Admin on hello-technology repositories via the admins team (organization role assignment), verified 2026-12-03"
+environments = ["development"]
+# AI-assisted work only in these environments once approved (production never by default).
+policy_source = "CLAUDE.md"
+
+[[repository]]
+name = "admin-panel"
+remote = "git@github.com:hello-technology/admin-panel.git"
+path = "admin-panel-dev"
+base_branch = "development"
+stack = "nx-web"
+area = "frontend"
+depends_on = []
+# As CI (devops web_code-check.yml: Node 24.12.0, frozen lockfile, lint +
+# typecheck), plus the vitest suites. Runner image: Node/Yarn pinned, Nx
+# Cloud off, no install-time downloads outside the npm registry (CLOUD.md).
+# typecheck runs one project at a time (service-provider-web's tsc alone
+# needs ~3 GB); the repository has no unit tests yet, so an empty suite
+# passes while any failing test still fails (verified 2026-12-04).
+checks = [
+  { name = "install", argv = ["yarn", "install", "--frozen-lockfile", "--non-interactive", "--network-timeout", "600000"], timeout_s = 2400 },
+  { name = "lint", argv = ["yarn", "nx", "run-many", "-t", "lint", "--parallel=2", "--outputStyle=static"], timeout_s = 1800 },
+  { name = "typecheck", argv = ["yarn", "nx", "run-many", "-t", "typecheck", "--parallel=1", "--outputStyle=static"], timeout_s = 1800 },
+  { name = "test", argv = ["yarn", "nx", "run-many", "-t", "test", "--passWithNoTests", "--parallel=2", "--outputStyle=static"], timeout_s = 1800 },
+]
+[repository.discovery]
+# Evidence for Jira-first repository discovery (read from the code 2026-12-03:
+# packages, endpoints, README). Keep it factual; the analyst cites it.
+summary = "Nx web monorepo: HelloApp admin web, service-provider admin web and storefront web."
+owns = [
+  "admin web UI (apps/admin-web)",
+  "service-provider admin web UI (apps/service-provider-web)",
+  "storefront web (apps/storefront-web)",
+]
+jira_components = []
+[repository.environments]
+# Verified 2026-12-02: remote branches and CI triggers (compile_and_test / code_check).
+development = "development"
+test = "test"
+staging = "staging"
+production = "production"
+[repository.ai_policy]
+approved = true
+approved_by = "kulic (GitHub: n-kulic)"
+approved_on = "2026-12-03"
+approval_basis = "GitHub Admin on hello-technology repositories via the admins team (organization role assignment), verified 2026-12-03"
+environments = ["development"]
+# AI-assisted work only in these environments once approved (production never by default).
+policy_source = "CLAUDE.md"
+
+[[repository]]
+name = "customer-app"
+remote = "git@github.com:hello-technology/customer_app.git"
+path = "customer_app-dev"
+base_branch = "development"
+stack = "flutter-fvm"
+area = "mobile"
+depends_on = []
+checks = [
+  { name = "analyze", argv = ["fvm", "flutter", "analyze"], timeout_s = 900 },
+  { name = "test", argv = ["fvm", "flutter", "test"], timeout_s = 1800 },
+]
+[repository.discovery]
+# Evidence for Jira-first repository discovery (read from the code 2026-12-03:
+# packages, endpoints, README). Keep it factual; the analyst cites it.
+summary = "Flutter customer (end-user) mobile app."
+owns = [
+  "customer mobile app screens and flows",
+]
+jira_components = []
+[repository.environments]
+# Verified 2026-12-02: remote branches and CI triggers (compile_and_test / code_check).
+development = "development"
+test = "test"
+staging = "staging"
+production = "production"
+[repository.ai_policy]
+approved = true
+approved_by = "kulic (GitHub: n-kulic)"
+approved_on = "2026-12-03"
+approval_basis = "GitHub Admin on hello-technology repositories via the admins team (organization role assignment), verified 2026-12-03"
+environments = ["development"]
+# AI-assisted work only in these environments once approved (production never by default).
+policy_source = "CLAUDE.md and .claude/rules/team-rules.md"
+
+[[repository]]
+name = "worker-app"
+remote = "git@github.com:hello-technology/worker_app.git"
+path = "worker_app-dev"
+base_branch = "development"
+stack = "flutter-fvm"
+area = "mobile"
+depends_on = []
+checks = [
+  { name = "analyze", argv = ["fvm", "flutter", "analyze"], timeout_s = 900 },
+  { name = "test", argv = ["fvm", "flutter", "test"], timeout_s = 1800 },
+]
+[repository.discovery]
+summary = "Flutter worker (service provider staff) mobile app."
+owns = [
+  "worker / service-provider staff mobile app screens and flows",
+]
+jira_components = []
+[repository.environments]
+# Verified 2026-12-03: remote branches development, test, staging, production.
+development = "development"
+test = "test"
+staging = "staging"
+production = "production"
+[repository.ai_policy]
+approved = true
+approved_by = "kulic (GitHub: n-kulic)"
+approved_on = "2026-12-03"
+approval_basis = "GitHub Admin on hello-technology repositories via the admins team (organization role assignment), verified 2026-12-03"
+environments = ["development"]
+# AI-assisted work only in these environments once approved (production never by default).
+policy_source = "CLAUDE.md"
+tagging = "[AI-GENERATED] - reviewed by: @<senior reviewer>"
+pr_template = ".github/pull_request_template.md"
+
+[[repository]]
+name = "devops"
+remote = "git@github.com:hello-technology/devops.git"
+path = "devops-dev"
+base_branch = "development"
+stack = "infra"
+area = "ops"
+depends_on = []
+# No checks: the factory never executes infrastructure tooling (no apply, plan,
+# kubectl, helm, gcloud or terraform; the guard refuses them for every agent).
+checks = []
+[repository.discovery]
+summary = "DevOps: GitHub workflows (build, deploy, merge automation), GKE manifests, observability configuration."
+owns = [
+  "shared GitHub Actions workflows for backend, web and mobile (.github/workflows, .github/backend|web|mobile)",
+  "Google Kubernetes Engine manifests (rabbitmq, meilisearch, logstash, redpanda, consul, keycloak, external secrets)",
+  "observability configuration per environment (dev, test, staging, prod)",
+]
+jira_components = []
+[repository.environments]
+# Verified 2026-12-03: only a development branch exists.
+development = "development"
+[repository.ai_policy]
+approved = true
+approved_by = "kulic (GitHub: n-kulic)"
+approved_on = "2026-12-03"
+approval_basis = "GitHub Admin on hello-technology repositories via the admins team (organization role assignment), verified 2026-12-03"
+environments = ["development"]
+# AI-assisted work only in these environments once approved (production never by default).
+policy_source = "README.md (no CLAUDE.md in this repository)"
+pr_template = ".github/pull_request_template.md"
+# Infrastructure repository: every run that changes it needs a separate, code-confirmed
+# authorization (restricted_change), on top of the plan approval. Editing never
+# grants execution: no checks run, infrastructure tools stay refused.
+change_class = "infrastructure"
+senior_only = ["any infrastructure change (deployments, cluster manifests, workflows, observability)"]
+# Never readable or writable by agents (credential material).
+secret_paths = ["google-kubernetes-engine/secrets/", "google-kubernetes-engine/external-secret/"]
+# Changing these needs a separate governed-change decision.
+protected_paths = ["observability/prod/", ".github/"]

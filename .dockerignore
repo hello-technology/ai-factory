@@ -1,0 +1,10 @@
+.git
+runs/*
+!runs/.gitkeep
+config/factory.local.toml
+registry/sandbox.toml
+**/__pycache__
+**/*.pyc
+cloud/orchestrator/.env
+.claude/settings.local.json
+**/.DS_Store

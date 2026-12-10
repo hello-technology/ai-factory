@@ -1,0 +1,35 @@
+# Run state and artifacts stay local.
+runs/*
+!runs/.gitkeep
+
+# Local synthetic sandbox repositories (factory.py sandbox create).
+registry/sandbox.toml
+
+# Personal Claude Code overrides are never shared.
+.claude/settings.local.json
+*.local.json
+*.local.toml
+
+# Credentials and key material never belong here (the pre-commit scan also refuses them).
+.env
+.env.*
+*.env
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+.netrc
+.npmrc
+gradle.properties
+
+# Tooling noise.
+__pycache__/
+*.pyc
+.DS_Store
+.idea/
+.vscode/
+
+# cloud deployment (administrator host only)
+cloud/orchestrator/.env

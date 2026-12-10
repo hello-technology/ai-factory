@@ -1,0 +1,18 @@
+#!/bin/bash
+# Runner lifecycle hook: after the Claude Code child exits, before the runner
+# removes the workspace. Run state and worktrees already live on the
+# developer's state volume (/factory-state), so nothing is lost with the
+# container; this records the session end for operations (no tokens, no
+# content) and keeps the session's debug log for 14 days.
+set -uo pipefail
+dir=/factory-state/sessions
+mkdir -p "$dir" 2>/dev/null || exit 0
+printf '{"at":"%s","session":"%s","exit_reason":"%s","workspaces":%s}\n' \
+  "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${CLAUDE_RUNNER_SESSION_ID:-}" "${CLAUDE_RUNNER_EXIT_REASON:-}" \
+  "$(printf '%s' "${CLAUDE_RUNNER_WORKSPACE_PATHS:-}" | python3 -I -c 'import json,sys;print(json.dumps([p for p in sys.stdin.read().split(":") if p]))')" \
+  >> "$dir/sessions.jsonl"
+if [ -n "${CLAUDE_RUNNER_DEBUG_LOG_PATH:-}" ] && [ -f "$CLAUDE_RUNNER_DEBUG_LOG_PATH" ]; then
+  cp "$CLAUDE_RUNNER_DEBUG_LOG_PATH" "$dir/${CLAUDE_RUNNER_SESSION_ID:-session}.debug.log" 2>/dev/null || true
+fi
+find "$dir" -name '*.debug.log' -mtime +14 -delete 2>/dev/null || true
+exit 0

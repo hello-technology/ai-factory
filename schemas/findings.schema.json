@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AI Software Factory findings",
+  "description": "Findings from QA (runs/<id>/qa/iter-<n>.json), Review (runs/<id>/reviewer/iter-<n>.json) or controller checks (runs/<id>/iter-<n>/checks/findings.json). Validated by scripts/factory.py findings validate.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "source", "run_id", "iteration", "verdict", "findings"],
+  "properties": {
+    "schema_version": {"type": "integer", "enum": [1]},
+    "source": {"type": "string", "enum": ["qa", "review", "checks"]},
+    "run_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"},
+    "iteration": {"type": "integer", "minimum": 0},
+    "verdict": {"type": "string", "enum": ["pass", "fail"]},
+    "summary": {"type": "string", "maxLength": 2000},
+    "findings": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "severity", "category", "title", "evidence"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$"},
+          "severity": {"type": "string", "enum": ["blocking", "major", "minor"]},
+          "category": {"type": "string", "enum": ["functional", "missing-requirement", "defect", "security", "architecture", "quality", "test", "build", "policy", "compatibility", "performance"]},
+          "title": {"type": "string", "minLength": 3, "maxLength": 200},
+          "story": {"type": ["string", "null"], "pattern": "^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,6}$"},
+          "acceptance_criterion": {"type": ["string", "null"], "maxLength": 80},
+          "scenario": {"type": ["string", "null"], "maxLength": 80},
+          "repository": {"type": ["string", "null"], "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"},
+          "file": {"type": ["string", "null"], "maxLength": 400},
+          "line": {"type": ["integer", "null"], "minimum": 1},
+          "evidence": {"type": "string", "minLength": 3, "maxLength": 6000},
+          "reproduction": {"type": ["string", "null"], "maxLength": 3000},
+          "expected": {"type": ["string", "null"], "maxLength": 2000},
+          "actual": {"type": ["string", "null"], "maxLength": 2000},
+          "suggested_fix": {"type": ["string", "null"], "maxLength": 3000}
+        }
+      }
+    },
+    "resolved_findings": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "evidence"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$"},
+          "evidence": {"type": "string", "minLength": 3, "maxLength": 3000}
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,38 @@
+# Profile for self-hosted Claude Code cloud sessions (FACTORY_MODE=cloud, set by
+# the runner image's session wrapper). Version-controlled; no secrets. It
+# replaces config/factory.local.toml inside the runner image only.
+# Layout inside every per-session container (cloud/runner/Dockerfile):
+#   /opt/ai-factory   factory code, config and registry (root-owned, read-only)
+#   /workspace        the runner's checkouts of the session's repositories
+#   /factory-state    this developer's state volume (runs, worktrees), survives
+#                     container loss; one volume per Anthropic account
+
+[workspace]
+repos_root = "/workspace"
+worktrees_root = "/factory-state/worktrees"
+runs_dir = "/factory-state/runs"
+sandbox_root = "/factory-state/sandbox"
+sandbox_registry = "/factory-state/sandbox.toml"
+
+[host]
+# One session per container (--capacity 1); a developer may still have several
+# sessions, each in its own container, sharing their state volume.
+max_concurrent_runs = 2
+slots_dir = "/factory-state/runs/.slots"
+
+[executor]
+# Agents run as subagents of the developer's own session (the Agent tool),
+# driven by /factory:run. A nested `claude -p` (claude-cli executor) is not
+# used in cloud sessions until it is verified there.
+kind = "cloud-session"
+
+[cloud]
+# The environment's id (ccpool_...) lives in one administrator-owned file on
+# the factory host, mounted read-only into every runner container with the
+# developer policy: environment.toml with `environment_id = "ccpool_..."`
+# (written by `cloud/deploy.sh configure`). Session tokens are verified
+# against it (audience); sessions are refused while it is missing.
+environment_file = "/etc/ai-factory/policy/environment.toml"
+# Administrator-defined developer scope, mounted read-only into every runner
+# container by the orchestrator's spawn-runner hook.
+developers_file = "/etc/ai-factory/policy/developers.toml"

@@ -1,0 +1,272 @@
+#!/bin/bash
+# spawn-runner hook (claude self-hosted-runner orchestrator --hooks-dir ...).
+#
+# One fresh container per spawn request, removed when its runner exits:
+#   - idempotent on CLAUDE_RUNNER_ORDER_ID (deterministic container name; an
+#     existing container means "already submitted": exit 0);
+#   - never retries a workload (one order, at most one container);
+#   - exit 0 submitted, 1 retryable, 2 not retryable (the session shows Failed
+#     with the last stderr line, so that line is short and actionable);
+#   - the single-use work order goes into the container's environment, never
+#     on a command line or into a log;
+#   - sessions only for accounts in the developer policy (the wrapper inside
+#     the container re-verifies the signed session token and the policy);
+#   - the developer's own state volume (runs, worktrees) is mounted; nothing
+#     else from the host: no Docker socket, no credentials, no host paths
+#     except the read-only developer policy.
+set -euo pipefail
+
+fail() { echo "ai-factory spawn: $2" >&2; exit "$1"; }
+
+: "${CLAUDE_RUNNER_ORDER_ID:?}" "${CLAUDE_RUNNER_WORK_ORDER_FILE:?}"
+IMAGE="${FACTORY_RUNNER_IMAGE:?FACTORY_RUNNER_IMAGE is not set}"
+NETWORK="${FACTORY_SESSION_NETWORK:-ai-factory-sessions}"
+PROXY="${FACTORY_EGRESS_PROXY:-http://egress:3128}"
+PROXY_HOSTPORT="${PROXY#http://}"; PROXY_HOSTPORT="${PROXY_HOSTPORT%/}"
+PROXY_HOST="${PROXY_HOSTPORT%:*}"; PROXY_PORT="${PROXY_HOSTPORT##*:}"
+POLICY_DIR="${FACTORY_POLICY_HOST_DIR:?FACTORY_POLICY_HOST_DIR is not set (host path of the developer policy)}"
+POLICY_FILE="${FACTORY_POLICY_FILE:-/etc/ai-factory/policy/developers.toml}"
+DOCKER="${DOCKER:-docker}"
+
+account="${CLAUDE_RUNNER_ACCOUNT_ID:-}"
+if [ -z "${CLAUDE_RUNNER_SESSION_ID:-}" ]; then
+  fail 1 "pre-warming is not used: every runner is bound to one developer's session and state volume"
+fi
+[ -n "$account" ] || fail 2 "the session has no account id; only sessions created by a person can run here"
+case "$account" in *[!A-Za-z0-9_-]*) fail 2 "unexpected account id format" ;; esac
+
+# Admission (the wrapper re-checks identity with the verified token): the
+# account must be in the developer policy, and every repository attached to the
+# session must be a registered repository inside that developer's scope, so
+# Anthropic-managed git never serves this runner any other repository.
+REGISTRY="${FACTORY_REGISTRY_FILE:-/opt/ai-factory/registry/repositories.toml}"
+admission=$(python3 -I - "$POLICY_FILE" "user:$account" "$REGISTRY" "${FACTORY_ROOT:-/opt/ai-factory}" <<'PY'
+import json, os, re, sys, tomllib
+from pathlib import Path
+policy, sub, registry, root = sys.argv[1:5]
+sys.path.insert(0, os.path.join(root, "scripts"))
+from factory_lib import access, cloud          # the factory's own permission rules
+with open(policy, "rb") as fh:
+    raw = tomllib.load(fh)
+try:
+    entries = cloud.load_policy(Path(policy))
+    team_areas = access.teams(raw)
+    grants = access.load_grants(Path(policy).with_name("grants.json"))
+except Exception as exc:
+    print(f"the factory policy is invalid ({type(exc).__name__}); ask the factory administrator"); sys.exit(2)
+dev = entries.get(sub)
+if dev is not None and not dev["enabled"]:
+    dev = None
+if dev is None:
+    # The account id is the developer's own, not a secret: it is what the
+    # administrator puts into developers.toml (sub = "user:<id>").
+    print(f"this Claude account is not enabled for the AI Software Factory; "
+          f"send your account id {sub.removeprefix('user:')} to the factory administrator")
+    sys.exit(2)
+def key(url):
+    path = re.sub(r"^[a-z+]+://[^/]+/", "", url.strip())
+    path = re.sub(r"^[^@/]+@[^:/]+:", "", path)
+    return "/".join([p for p in path.removesuffix(".git").strip("/").split("/") if p][-2:]).lower()
+with open(registry, "rb") as fh:
+    known = {key(r["remote"]): r for r in tomllib.load(fh).get("repository", [])}
+try:
+    sources = json.loads(os.environ.get("CLAUDE_RUNNER_REPO_SOURCES") or "[]")
+except ValueError:
+    print("unreadable repository list for this session"); sys.exit(2)
+def ok(url):
+    r = known.get(key(url))
+    return r is not None and access.attachable(dev, r["name"], r.get("area", ""), sandbox=r.get("sandbox") is True,
+                                               team_areas=team_areas, grants=grants)
+bad = [s.get("url", "?") for s in sources if not ok(s.get("url", ""))]
+if bad:
+    names = ", ".join(sorted({key(u) for u in bad}))
+    print(f"repositories outside your factory scope are attached to this session: {names}")
+    sys.exit(2)
+PY
+) || fail 2 "${admission:-admission check failed}"
+
+order=$(printf '%s' "$CLAUDE_RUNNER_ORDER_ID" | tr -c 'A-Za-z0-9_.-' '-' | cut -c1-80)
+name="ai-factory-runner-${order}"
+volume="ai-factory-state-$(printf '%s' "$account" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9_.-' '-' | cut -c1-80)"
+
+if "$DOCKER" container inspect "$name" >/dev/null 2>&1; then
+  echo "ai-factory spawn: $name already submitted"
+  exit 0
+fi
+
+# Capacity: at most FACTORY_MAX_RUNNERS session containers on the host and at
+# most FACTORY_MAX_RUNNERS_PER_DEVELOPER per developer (0 or unset = no limit).
+# A developer's runners are the session containers that mount their state
+# volume. Counting and starting happen under one exclusive lock (fcntl on fd 9,
+# held by this shell until the container is started), so concurrent hooks
+# never overshoot. Nothing running is ever stopped to make room.
+#
+# A full host queues the session instead of refusing it: the hook waits up to
+# FACTORY_QUEUE_WAIT_SEC for a free runner, polling every 2 s. When one frees,
+# the waiting session of the developer with the fewest running sessions goes
+# first, then the one queued longest (queue entries in FACTORY_QUEUE_DIR keep
+# a session's place across hints). Still full after the wait: exit 0 without
+# starting anything, so the server re-hints the session when the lease
+# (--expected-spawn-seconds) ends and it keeps its place in the queue.
+# FACTORY_QUEUE_EXIT=1 makes that a retryable refusal instead (server backoff).
+MAX_RUNNERS="${FACTORY_MAX_RUNNERS:-0}"
+MAX_PER_DEV="${FACTORY_MAX_RUNNERS_PER_DEVELOPER:-0}"
+QUEUE_WAIT="${FACTORY_QUEUE_WAIT_SEC:-40}"
+QUEUE_EXIT="${FACTORY_QUEUE_EXIT:-0}"
+case "$MAX_RUNNERS" in ''|*[!0-9]*) fail 2 "FACTORY_MAX_RUNNERS must be a whole number (0 = no limit); ask the factory administrator" ;; esac
+case "$MAX_PER_DEV" in ''|*[!0-9]*) fail 2 "FACTORY_MAX_RUNNERS_PER_DEVELOPER must be a whole number (0 = no limit); ask the factory administrator" ;; esac
+case "$QUEUE_WAIT" in ''|*[!0-9]*) fail 2 "FACTORY_QUEUE_WAIT_SEC must be a whole number of seconds; ask the factory administrator" ;; esac
+case "$QUEUE_EXIT" in 0|1) ;; *) fail 2 "FACTORY_QUEUE_EXIT must be 0 or 1; ask the factory administrator" ;; esac
+if [ "$MAX_RUNNERS" -gt 0 ] || [ "$MAX_PER_DEV" -gt 0 ]; then
+  exec 9>>"${FACTORY_SPAWN_LOCK:-/tmp/ai-factory-spawn.lock}"
+  set +e
+  waited=$(python3 -I - "${FACTORY_QUEUE_DIR:-/tmp/ai-factory-queue}" "$CLAUDE_RUNNER_SESSION_ID" "$volume" \
+           "$MAX_RUNNERS" "$MAX_PER_DEV" "$QUEUE_WAIT" "$DOCKER" <<'PY'
+import fcntl, json, os, re, subprocess, sys, time
+qdir, session, volume, max_r, max_d, wait_s, docker = sys.argv[1:8]
+max_r, max_d, wait_s = int(max_r), int(max_d), int(wait_s)
+STALE, LIVE, POLL = 900, 10, 2          # place kept between hints / waiting now / poll interval (s)
+me = re.sub(r"[^A-Za-z0-9_-]", "-", session)[:100]
+os.makedirs(qdir, mode=0o700, exist_ok=True)
+deadline = time.monotonic() + wait_s
+
+def lock():
+    end = time.monotonic() + 30
+    while True:
+        try:
+            fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB); return
+        except BlockingIOError:
+            if time.monotonic() > end:
+                print("the factory host is busy starting another session"); sys.exit(3)
+            time.sleep(0.2)
+
+def count(*filters):
+    args = [docker, "ps", "-q", "--filter", "label=ai-factory.role=session-runner"]
+    for f in filters:
+        args += ["--filter", f]
+    out = subprocess.run(args, capture_output=True, text=True, timeout=30)
+    if out.returncode != 0:
+        print("cannot list the running sessions"); sys.exit(3)
+    return sum(1 for line in out.stdout.splitlines() if line.strip())
+
+def entries(now):
+    found = {}
+    for name in os.listdir(qdir):
+        path = os.path.join(qdir, name)
+        if name.startswith("."):
+            continue
+        try:
+            with open(path) as fh:
+                e = json.load(fh)
+            if now - float(e["beat"]) > STALE:
+                os.unlink(path); continue
+            found[name] = e
+        except (OSError, ValueError, KeyError, TypeError):
+            try: os.unlink(path)
+            except OSError: pass
+    return found
+
+def save(name, e):
+    tmp = os.path.join(qdir, f".{name}.tmp")
+    with open(tmp, "w") as fh:
+        json.dump(e, fh)
+    os.replace(tmp, os.path.join(qdir, name))
+
+while True:
+    lock()
+    now = time.time()
+    queue = entries(now)
+    mine = queue.get(me) or {"volume": volume, "first": now}
+    mine["beat"] = now
+    save(me, mine)
+    queue[me] = mine
+    total = count()
+    per = {v: count(f"volume={v}") for v in {e["volume"] for e in queue.values()}}
+    live = {n: e for n, e in queue.items() if n == me or now - float(e["beat"]) <= LIVE}
+    eligible = sorted((n for n, e in live.items() if max_d == 0 or per[e["volume"]] < max_d),
+                      key=lambda n: (per[live[n]["volume"]], float(live[n]["first"]), n))
+    if max_r and total >= max_r:
+        reason = f"all {max_r} factory runner(s) are busy"
+    elif me not in eligible:
+        reason = f"you already have {per[volume]} factory session(s) running (at most {max_d} per developer)"
+    elif eligible[0] == me:
+        os.unlink(os.path.join(qdir, me))
+        print("start"); sys.exit(0)                  # the lock stays held (fd 9 of the hook) until started
+    else:
+        reason = f"{eligible.index(me)} session(s) ahead of this one"
+    fcntl.flock(9, fcntl.LOCK_UN)
+    if time.monotonic() + POLL > deadline:
+        print(f"queued, {reason}; this session starts as soon as a runner is free"); sys.exit(10)
+    time.sleep(POLL)
+PY
+)
+  rc=$?
+  set -e
+  case "$rc" in
+    0) ;;
+    10) if [ "$QUEUE_EXIT" = 1 ]; then fail 1 "$waited"; fi
+        echo "ai-factory spawn: $waited (waits for the next hint)" >&2
+        exit 0 ;;
+    *) fail 1 "${waited:-the capacity check failed}; try again" ;;
+  esac
+fi
+
+# Idle sessions give their runner back: after FACTORY_IDLE_RELEASE_SEC seconds
+# without user input (turn finished, or waiting at a permission prompt; never
+# during a turn) the runner releases the session (it parks server-side; the
+# developer's next message resumes it in a fresh container) and exits.
+# FACTORY_IDLE_RELEASE_MIN (minutes) is the older setting, used when the
+# seconds are not set.
+if [ -n "${FACTORY_IDLE_RELEASE_SEC:-}" ]; then
+  case "$FACTORY_IDLE_RELEASE_SEC" in *[!0-9]*) fail 2 "FACTORY_IDLE_RELEASE_SEC must be a whole number of seconds; ask the factory administrator" ;; esac
+  [ "$FACTORY_IDLE_RELEASE_SEC" -ge 15 ] || fail 2 "FACTORY_IDLE_RELEASE_SEC must be at least 15; ask the factory administrator"
+  IDLE_MS=$(( FACTORY_IDLE_RELEASE_SEC * 1000 ))
+else
+  case "${FACTORY_IDLE_RELEASE_MIN:-120}" in ''|*[!0-9]*) fail 2 "FACTORY_IDLE_RELEASE_MIN must be a whole number of minutes; ask the factory administrator" ;; esac
+  IDLE_MS=$(( ${FACTORY_IDLE_RELEASE_MIN:-120} * 60000 ))
+fi
+
+SELF_HOSTED_RUNNER_ENVIRONMENT_SECRET="$(cat "$CLAUDE_RUNNER_WORK_ORDER_FILE")"
+export SELF_HOSTED_RUNNER_ENVIRONMENT_SECRET
+
+if ! "$DOCKER" run --detach --rm --name "$name" \
+    --label ai-factory.role=session-runner \
+    --stop-timeout 150 \
+    --label "ai-factory.order=${order}" \
+    --label "ai-factory.account=${account}" \
+    --label "ai-factory.session=$(printf '%s' "$CLAUDE_RUNNER_SESSION_ID" | tr -c 'A-Za-z0-9_.-' '-' | cut -c1-100)" \
+    --network "$NETWORK" \
+    --user 10001:10001 \
+    --cap-drop ALL --security-opt no-new-privileges \
+    --pids-limit "${FACTORY_PIDS_LIMIT:-4096}" \
+    --memory "${FACTORY_MEMORY:-8g}" --cpus "${FACTORY_CPUS:-4}" \
+    --tmpfs /tmp:rw,nosuid,nodev,size=2g \
+    --mount "type=volume,source=${volume},target=/factory-state" \
+    --mount "type=bind,source=${POLICY_DIR},target=/etc/ai-factory/policy,readonly" \
+    --env SELF_HOSTED_RUNNER_ENVIRONMENT_SECRET \
+    --env "FACTORY_ASSIGNED_ACCOUNT=${account}" \
+    --env "SELF_HOSTED_RUNNER_SESSION_IDLE_MS=${IDLE_MS}" \
+    --env "HTTPS_PROXY=${PROXY}" --env "HTTP_PROXY=${PROXY}" \
+    --env "https_proxy=${PROXY}" --env "http_proxy=${PROXY}" \
+    --env "NO_PROXY=localhost,127.0.0.1" --env "no_proxy=localhost,127.0.0.1" \
+    --env "JAVA_TOOL_OPTIONS=-Djava.net.preferIPv4Stack=true -Dhttps.proxyHost=${PROXY_HOST} -Dhttps.proxyPort=${PROXY_PORT} -Dhttp.proxyHost=${PROXY_HOST} -Dhttp.proxyPort=${PROXY_PORT} -Dhttp.nonProxyHosts=localhost|127.0.0.1" \
+    "$IMAGE" self-hosted-runner \
+      --capacity 1 \
+      --use-anthropic-git-proxy \
+      --lock-to-account "$account" \
+      --base-dir /workspace \
+      --exec-path /opt/ai-factory/cloud/runner/session-wrapper.sh \
+      --hooks-dir /opt/ai-factory/cloud/runner/hooks \
+      --confine-repo-settings enforce \
+      --trust-workspace false \
+      --kill-session-after-min "${FACTORY_MAX_SESSION_MIN:-720}" \
+      --drain-wait-sec 60 \
+      --client-label "$name" >/dev/null; then
+  if "$DOCKER" container inspect "$name" >/dev/null 2>&1; then
+    echo "ai-factory spawn: $name already submitted"
+    exit 0
+  fi
+  fail 1 "could not start the runner container (retryable)"
+fi
+echo "ai-factory spawn: started $name"
+exit 0

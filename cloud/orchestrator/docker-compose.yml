@@ -1,0 +1,82 @@
+# AI Software Factory: self-hosted Claude Code cloud environment, single host.
+# Administrator deployment (CLOUD.md "Deploy"). Two long-running services:
+#   orchestrator  holds the environment secret; spawns one runner container per
+#                 session (hooks/spawn-runner); never runs sessions itself
+#   egress        default-deny gateway; the only way out of the session network
+# Runner containers are created by the spawn hook, not by this file.
+name: ai-factory
+
+services:
+  egress:
+    image: ${FACTORY_RUNNER_IMAGE:?set in .env}
+    entrypoint: ["/usr/bin/tini", "--", "python3", "-I", "/opt/ai-factory/cloud/egress/gateway.py"]
+    command: ["--listen", "0.0.0.0:3128", "--allowlist", "/opt/ai-factory/cloud/egress/allowlist.txt",
+              "--blocked", "${FACTORY_BLOCKED_HOSTS:-}"]
+    networks:
+      sessions:
+        aliases: [egress]
+      outside: {}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: always
+    logging:
+      driver: json-file
+      options: {max-size: "20m", max-file: "10"}
+
+  orchestrator:
+    image: ${FACTORY_ORCHESTRATOR_IMAGE:?set in .env}
+    command:
+      - self-hosted-runner
+      - orchestrator
+      - --environment-secret-file
+      - /run/secrets/environment-secret
+      - --hooks-dir
+      - /opt/ai-factory/cloud/orchestrator/hooks
+      - --expected-spawn-seconds
+      - "90"                  # lease: a queued session is re-hinted this often (runners register in seconds)
+      - --hook-timeout
+      - "50"                  # above FACTORY_QUEUE_WAIT_SEC (a queued spawn waits that long), and at
+                              # least 40 s below the lease, so a slow poll never starts a second hook
+      - --hook-concurrency
+      - "8"                   # queued spawns wait inside hooks; leave room for new ones
+      - --shutdown-drain-sec
+      - "75"                  # at least --hook-timeout + 10s (runner warning, 2.1.331)
+    user: root            # Docker socket access only; no sessions run here
+    environment:
+      FACTORY_RUNNER_IMAGE: ${FACTORY_RUNNER_IMAGE}
+      FACTORY_POLICY_HOST_DIR: ${FACTORY_POLICY_HOST_DIR:?set in .env}
+      FACTORY_POLICY_FILE: /etc/ai-factory/policy/developers.toml
+      FACTORY_SESSION_NETWORK: ai-factory-sessions
+      FACTORY_EGRESS_PROXY: http://egress:3128
+      FACTORY_MEMORY: ${FACTORY_MEMORY:-8g}
+      FACTORY_CPUS: ${FACTORY_CPUS:-4}
+      FACTORY_MAX_RUNNERS: ${FACTORY_MAX_RUNNERS:-0}
+      FACTORY_MAX_RUNNERS_PER_DEVELOPER: ${FACTORY_MAX_RUNNERS_PER_DEVELOPER:-0}
+      FACTORY_IDLE_RELEASE_MIN: ${FACTORY_IDLE_RELEASE_MIN:-120}
+      FACTORY_IDLE_RELEASE_SEC: ${FACTORY_IDLE_RELEASE_SEC:-}
+      FACTORY_QUEUE_WAIT_SEC: ${FACTORY_QUEUE_WAIT_SEC:-40}
+      FACTORY_QUEUE_EXIT: ${FACTORY_QUEUE_EXIT:-0}
+      FACTORY_MAX_SESSION_MIN: ${FACTORY_MAX_SESSION_MIN:-720}
+    secrets: [environment-secret]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${FACTORY_POLICY_HOST_DIR}:/etc/ai-factory/policy:ro
+    networks: [outside]
+    depends_on: [egress]
+    restart: always
+    stop_grace_period: 90s
+    logging:
+      driver: json-file
+      options: {max-size: "20m", max-file: "10"}
+
+networks:
+  sessions:
+    name: ai-factory-sessions
+    internal: true        # no route out except through the egress gateway
+  outside:
+    name: ai-factory-outside
+
+secrets:
+  environment-secret:
+    file: ${FACTORY_ENVIRONMENT_SECRET_FILE:?set in .env (a file only the administrator can read)}

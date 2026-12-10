@@ -1,0 +1,90 @@
+# Shared factory configuration. Version-controlled; never put secrets here.
+
+[workspace]
+# Developer checkouts referenced by registry/repositories.toml `path` values.
+# The factory only reads them and fetches the registered base branch.
+repos_root = "~/Documents/helloapp-dev"
+# Root for isolated run worktrees: <worktrees_root>/<run-id>/<repo>.
+# Must not be inside a developer checkout or the factory. "~/" expands to $HOME.
+worktrees_root = "~/Documents/helloapp-dev/.factory/cloud/worktrees"
+# Synthetic repositories and mock Jira stories for smoke tests
+# (`factory.py sandbox create`). Never a real repository.
+sandbox_root = "~/Documents/helloapp-dev/.factory/cloud/sandbox"
+
+[workflow]
+# Automated correction iterations before a human must decide.
+max_fix_iterations = 2
+# "human": every implementation plan stops for the run owner's review
+# (`bin/factory decide RUN D<n> approve|revise|reject` in a terminal), bound to
+# the plan's digest. "auto" is honoured only for synthetic sandbox runs; live
+# runs always need the human review.
+plan_approval = "human"
+
+[host]
+# At most this many unattended controllers drive runs
+# at the same time; further runs wait (WAITING_FOR_SLOT). Slots are flock'ed
+# files, released by the kernel when a controller exits or crashes.
+max_concurrent_runs = 2
+# Default: this developer's runs/.slots (a per-developer limit). For a
+# host-wide limit across developer accounts, an admin creates a directory all
+# factory developers can open (e.g. group "factory", mode 2770) and sets it here:
+# slots_dir = "/Users/Shared/ai-factory/slots"
+
+[environments]
+# Target environments a developer can choose. Each repository maps them to its
+# own branch in registry/repositories.toml ([repository.environments]); a
+# repository without a mapping for the chosen environment stops the run.
+# Stricter by default: staging and production accept hotfixes only. Optional
+# `approvers` limits who may approve plans and publishing for an environment.
+development = { work_types = ["regular", "hotfix"] }
+test = { work_types = ["regular", "hotfix"] }
+staging = { work_types = ["hotfix"] }
+production = { work_types = ["hotfix"] }
+
+[approvals]
+# Optional allowlist of human approvers (names or handles). Empty: any named
+# human may approve; automation-like names are always refused.
+approvers = []
+
+[executor]
+# Executor-specific settings. "local" is the only executor today; the
+# [workspace] paths above belong to it. A cloud runner brings its own.
+kind = "local"
+
+[executor.env]
+# Build/test environment overrides for this machine, e.g. JAVA_HOME = "...".
+
+[executor.claude_cli]
+# Noninteractive agent runs (`factory.py step --executor claude-cli`).
+bin = "claude"
+timeout_s = 1800
+max_budget_usd = 5
+
+[executor.claude_cli.extra_tools]
+# Extra tools per role, on top of the generated agent permissions. MCP tools
+# are granted only to runs that read live Jira (never to mock-Jira runs); the
+# guard refuses every MCP write. Least privilege: the analyst reads Jira issues
+# (and their remote links) through the connected claude.ai Atlassian connector.
+analyst = [
+  "mcp__claude_ai_Atlassian_Rovo__getAccessibleAtlassianResources",
+  "mcp__claude_ai_Atlassian_Rovo__getJiraIssue",
+  "mcp__claude_ai_Atlassian_Rovo__searchJiraIssuesUsingJql",
+  "mcp__claude_ai_Atlassian_Rovo__getJiraIssueRemoteIssueLinks",
+]
+
+[isolation]
+# Agents' commands run in Claude Code's OS sandbox and controller checks under
+# sandbox-exec (scripts/factory_lib/osbox.py): no credential reads, writes only
+# to the run's worktrees and build caches, no Docker socket. Network is open
+# through the factory egress proxy; list production hosts here to make them
+# unreachable from runs (exact host or any subdomain; "*.example.com" too).
+blocked_hosts = []
+# true: build-tool registry credentials (~/.npmrc, ~/.gradle/gradle.properties,
+# ~/.m2/settings.xml, ...) are also unreadable inside the sandbox; private
+# dependency installs then fail.
+hide_build_credentials = false
+# Environment broker: image pulls give up after this many seconds (a Docker
+# credential helper can otherwise wait forever on a keychain prompt).
+pull_timeout_s = 300
+# Docker Compose binary for the environment broker (auto-detected if unset).
+# compose_bin = "/Applications/Docker.app/Contents/Resources/cli-plugins/docker-compose"

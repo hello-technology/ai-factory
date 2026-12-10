@@ -1,0 +1,238 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AI Software Factory requirements analysis",
+  "description": "Written by factory-analyst (mode=requirements) to runs/<run>/analyst/analysis.json.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "run_id",
+    "stories",
+    "questions",
+    "repositories"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "enum": [
+        1
+      ]
+    },
+    "run_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"
+    },
+    "stories": {
+      "type": "array",
+      "maxItems": 30,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "key",
+          "title",
+          "acceptance_criteria"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,6}$"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "depends_on": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,6}$"
+            }
+          },
+          "acceptance_criteria": {
+            "type": "array",
+            "maxItems": 60,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "text"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,6}-AC[1-9][0-9]{0,2}$"
+                },
+                "text": {
+                  "type": "string",
+                  "minLength": 3,
+                  "maxLength": 4000
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "questions": {
+      "type": "array",
+      "maxItems": 40,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "question",
+          "blocking"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^Q[1-9][0-9]{0,2}$"
+          },
+          "question": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 2000
+          },
+          "blocking": {
+            "type": "boolean"
+          },
+          "story": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resolves": {
+            "type": "string",
+            "enum": [
+              "product",
+              "design",
+              "scope",
+              "backend",
+              "developer"
+            ],
+            "description": "Who answers. Blocking questions are only for product, design or scope (what to build, for whom, which part); technical questions (APIs, DTOs, shared libraries, data) are never asked: investigate them, or list them in technical_questions for the plan stage."
+          },
+          "options": {
+            "type": "array",
+            "maxItems": 4,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          "follows_up": {
+            "type": "string",
+            "pattern": "^Q[1-9][0-9]{0,2}$"
+          }
+        }
+      }
+    },
+    "repositories": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "reason"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 1000
+          },
+          "evidence": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "confidence": {
+            "type": "string",
+            "enum": [
+              "high",
+              "medium"
+            ],
+            "description": "high: direct evidence (Jira development links, remote links or linked issues naming the repository, a mapped Jira component); medium: the story names concepts or APIs the registry lists under the repository's discovery.owns. Keyword-only matches are never enough: list them under unconfirmed_repositories."
+          },
+          "needs": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+            },
+            "description": "Other repositories whose changes in this work this component depends on to work (e.g. a UI that needs a new backend API)."
+          }
+        }
+      }
+    },
+    "restricted_changes": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "string",
+        "maxLength": 500
+      }
+    },
+    "notes": {
+      "type": "string",
+      "maxLength": 4000
+    },
+    "unconfirmed_repositories": {
+      "type": "array",
+      "maxItems": 20,
+      "description": "Registry repositories that may be affected but lack evidence: resolve_by question (needs a blocking product/scope question) or plan (checked during planning).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "reason"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 1000
+          },
+          "evidence": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "resolve_by": {
+            "type": "string",
+            "enum": [
+              "question",
+              "plan"
+            ],
+            "description": "question: a blocking product/scope question decides it; plan: a technical uncertainty the plan stage settles from the selected repositories' code (no question to the developer)."
+          }
+        }
+      }
+    },
+    "technical_questions": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "string",
+        "minLength": 3,
+        "maxLength": 1000
+      },
+      "description": "Technical questions the plan stage must answer from the code; never asked to the developer."
+    }
+  }
+}

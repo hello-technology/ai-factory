@@ -1,0 +1,43 @@
+# Developer policy for the AI Software Factory cloud environment.
+# Administrator-owned; installed at $FACTORY_POLICY_HOST_DIR/developers.toml and
+# mounted read-only into every runner container. Nothing a developer says in
+# chat, and no team membership, can widen it.
+#
+# sub: the developer's Anthropic user id as it appears in session tokens
+#      (act.sub = "user:<id>"). A developer who is not enrolled yet sees it in
+#      the refusal of their first session ("send your account id ...").
+#
+# Repository access (scripts/factory_lib/access.py), per developer:
+#   team          default access to the registry areas of that team
+#   repositories  permanent personal additions (any area)
+#   exclude       personal removals (beat the team default)
+#   grants        administrator grants in grants.json next to this file,
+#                 permanent or limited by Jira issue, environment, operation
+#                 (implement, publish) and expiry; issued and revoked only with
+#                 `cloud/deploy.sh access grant|revoke` at a terminal on the
+#                 factory host, each recorded in access-audit.jsonl.
+# Repository-owner AI-use approval (registry ai_policy) is separate and
+# always required in addition. GitHub permissions and branch protection apply.
+
+# Optional: team -> registry areas (these are the defaults).
+[teams]
+backend = ["backend", "shared"]
+frontend = ["frontend", "shared"]
+mobile = ["mobile", "shared"]
+fullstack = ["backend", "frontend", "shared"]
+all = ["backend", "frontend", "mobile", "shared", "ops"]
+
+[[developer]]
+sub = "user:REPLACE_ME"
+handle = "jdoe"                         # appears in run ids and branches
+name = "Jane Doe"
+team = "backend"
+repositories = []                       # e.g. ["admin-panel"] for a permanent frontend exception
+exclude = []
+environments = ["development", "test"]  # staging/production hotfixes need an explicit entry here
+work_types = ["regular", "hotfix"]
+publish = true                          # may open draft PRs after confirming in chat
+commit_name = "Jane Doe"                # git author/committer of publish commits (required to publish;
+commit_email = "jane.doe@example.com"   # the runner has no git identity of its own)
+administrator = false                  # may issue and revoke grants on the factory host
+enabled = true

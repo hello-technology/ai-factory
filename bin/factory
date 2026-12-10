@@ -1,0 +1,44 @@
+#!/bin/sh
+# AI Software Factory developer entry point. Runs are unattended: after
+# `start`, nothing asks for input; the run ends COMPLETED, BLOCKED (a decision
+# for you, see `status`) or FAILED (a reason, see the report).
+#
+#   factory start [KEY ...] [--scope backend|frontend|mobile|full|auto] [--story-dep STORY=PREREQ]
+#                 [--instructions "..."] [--senior-reviewer @handle] [--mock-jira DIR]
+#                 (asks for missing keys/scope here, before the run starts)
+#   factory status [RUN]                      outcome, open decisions (with confirmation codes), next step
+#   factory runs                              your runs (RUNNING, WAITING_FOR_SLOT, INTERRUPTED, outcomes)
+#   factory logs [RUN]                        controller log of the run (redacted)
+#   factory decide RUN D1 OPTION [--answer Q1="..."] [--reviewer @h] [--note "..."]
+#                                             human-only: in a terminal (local or SSH), you type the
+#                                             confirmation code shown; e.g. the plan review (approve|revise|reject)
+#   factory resume RUN [--note "..."]         continue after decisions (or a fix)
+#   factory recover [RUN|--all]               continue a run whose controller died (crash, kill, restart)
+#   factory publish RUN                       human-only: authorize commit/push/draft PRs (terminal)
+#   factory env status|down RUN [REPO]        the run's compose environments (removed when a run stops)
+#   factory sandbox create|demo               synthetic repositories / simulated run
+#   factory <controller command> ...          any scripts/factory.py command
+set -u
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd) || exit 2
+PY="$ROOT/scripts/factory.py"
+
+cmd=${1:-}
+[ $# -gt 0 ] && shift
+case "$cmd" in
+  start)
+    exec python3 "$PY" submit "$@" ;;
+  resume)
+    exec python3 "$PY" run resume "$@" --launch --switch ;;
+  logs)
+    exec python3 "$PY" logs "$@" ;;
+  status)
+    exec python3 "$PY" status "$@" ;;
+  ""|-h|--help|help)
+    grep '^#' "$0" | tail -n +2 | sed 's/^# \{0,1\}//' ;;
+  env)
+    action=${1:-status}; [ $# -gt 0 ] && shift
+    run=${1:-}; [ $# -gt 0 ] && shift
+    exec python3 "$PY" env "$action" "$@" ${run:+--run "$run"} ;;
+  *)
+    exec python3 "$PY" "$cmd" "$@" ;;
+esac
